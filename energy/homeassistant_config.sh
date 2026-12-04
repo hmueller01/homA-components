@@ -37,6 +37,7 @@ echo "Sending Home Assistant auto config topics ..."
 mosquitto_pub ${RETAINED} -t homeassistant/sensor/123456-energy-power/config -s << EOF
 {
 	"device_class":"power",
+	"state_class":"measurement",
 	"state_topic":"/devices/123456-energy/controls/Current Power",
 	"unit_of_measurement":"W",
 	"name":"Strom Leistung",
