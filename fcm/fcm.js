@@ -8,8 +8,8 @@
 var debug = false;
 const https = require('https');
 var fs = require('fs');
+const { parseArgs } = require('util');
 var {google} = require('googleapis');
-var homa = require('homa');
 var mqtt = require('mqtt');
 const key = require('./service-account.json');
 const options = require('./fcm-options.json');
@@ -19,17 +19,30 @@ const MESSAGING_SCOPE = 'https://www.googleapis.com/auth/firebase.messaging';
 const SCOPES = [MESSAGING_SCOPE];
 const FCM_TOPIC = options.topic;
 
-// for homa.params.brokerPort use 
-//   1. command line parameter, 2. options.brokerPort, 3. env HOMA_BROKER_PORT, 4. 1883
-homa.params = homa.params.default("brokerPort", options.brokerPort == 0 ? process.env.HOMA_BROKER_PORT ? process.env.HOMA_BROKER_PORT : 1883 : options.brokerPort);
-// for homa.params.brokerHost use 
-//   1. command line parameter, 2. options.brokerHost, 3. env HOMA_BROKER_HOST
-// if all three are empty demand brokerHost as required
-homa.params = homa.params.default("brokerHost", options.brokerHost == "" ? process.env.HOMA_BROKER_HOST : options.brokerHost);
-if (homa.params.brokerHost == "")
-	homa.params = homa.params.demand("brokerHost");
-var systemId = homa.paramsWithDefaultSystemId(options.systemId); // Load command-line parameters and set the default SystemId
-var brokerParams = homa.params.argv;
+const { values: args } = parseArgs({
+	options: {
+		brokerHost: { type: 'string' },
+		brokerPort: { type: 'string' },
+		systemId: { type: 'string' }
+	},
+	strict: false,
+	allowPositionals: true
+});
+// get HomA MQTT parameters, use 
+//   1. command line parameter, 2. fcm-options.json, 3. envnironment variable, 4. default value (only for brokerPort)
+const brokerHost = args.brokerHost ?? options.brokerHost ?? process.env.HOMA_BROKER_HOST;
+const brokerPort = Number(args.brokerPort ?? (options.brokerPort || process.env.HOMA_BROKER_PORT || '1883'));
+const systemId = args.systemId ?? options.systemId;
+
+if (!brokerHost) {
+	throw new Error('Missing MQTT broker host. Set --brokerHost, fcm-options.json, or HOMA_BROKER_HOST.');
+}
+if (!Number.isInteger(brokerPort) || brokerPort < 1 || brokerPort > 65535) {
+	throw new Error(`Invalid MQTT broker port: ${brokerPort}. Set --brokerPort, fcm-options.json, or HOMA_BROKER_PORT`);
+}
+if (!systemId) {
+	throw new Error('Missing system ID. Set --systemId or fcm-options.json.');
+}
 
 /**
  * Get a valid OAuth access token.
@@ -132,8 +145,8 @@ function buildMessage(topic, title, body, color, tag) {
 // Connects to the broker when the application is started
 var mqttClient = mqtt.connect({
 	...options.mqtt_connect,
-	host: brokerParams.brokerHost,
-	port: brokerParams.brokerPort
+	host: brokerHost,
+	port: brokerPort
 });
 
 // Called after the connection to the broker is established
