@@ -6,9 +6,38 @@
  * that are subscribed to the FCM_TOPIC.
  */
 var debug = false;
+const { parseArgs } = require('util');
+const { version } = require('./package.json');
+const { values: args } = parseArgs({
+	options: {
+		help: { type: 'boolean', short: 'h' },
+		brokerHost: { type: 'string' },
+		brokerPort: { type: 'string' },
+		systemId: { type: 'string' }
+	},
+	strict: false,
+	allowPositionals: true
+});
+
+if (args.help) {
+	console.log(`Firebase Cloud Messaging (FCM) ${version}
+Usage: ./fcm.js [options]
+
+Configure in fcm-options.json, via command line parameters or environment variables:
+  brokerHost: MQTT broker host (env HOMA_BROKER_HOST)
+  brokerPort: MQTT broker port (env HOMA_BROKER_PORT)
+  systemId: HomA system ID
+
+Options:
+  -h, --help                 Show this help
+      --brokerHost <host>    MQTT broker host
+      --brokerPort <port>    MQTT broker port
+      --systemId <id>        HomA system ID`);
+	process.exit(0);
+}
+
 const https = require('https');
 var fs = require('fs');
-const { parseArgs } = require('util');
 var {google} = require('googleapis');
 var mqtt = require('mqtt');
 const key = require('./service-account.json');
@@ -19,15 +48,6 @@ const MESSAGING_SCOPE = 'https://www.googleapis.com/auth/firebase.messaging';
 const SCOPES = [MESSAGING_SCOPE];
 const FCM_TOPIC = options.topic;
 
-const { values: args } = parseArgs({
-	options: {
-		brokerHost: { type: 'string' },
-		brokerPort: { type: 'string' },
-		systemId: { type: 'string' }
-	},
-	strict: false,
-	allowPositionals: true
-});
 // get HomA MQTT parameters, use 
 //   1. command line parameter, 2. fcm-options.json, 3. envnironment variable, 4. default value (only for brokerPort)
 const brokerHost = args.brokerHost ?? options.brokerHost ?? process.env.HOMA_BROKER_HOST;

@@ -23,3 +23,5 @@ Start the application.
 ```shell
 $ ./fcm.js [--brokerHost 127.0.0.1] [--brokerPort 1883] [--systemId $SYSTEMID]
 ```
+
+Use `-h` or `--help` to display the available command-line options.
