@@ -6,10 +6,40 @@
  * that are subscribed to the FCM_TOPIC.
  */
 var debug = false;
+const { parseArgs } = require('util');
+const { version } = require('./package.json');
+const { values: args } = parseArgs({
+	options: {
+		help: { type: 'boolean', short: 'h' },
+		brokerHost: { type: 'string' },
+		brokerPort: { type: 'string' },
+		systemId: { type: 'string' }
+	},
+	strict: false,
+	allowPositionals: true
+});
+
+if (args.help) {
+	console.log(`Firebase Cloud Messaging (FCM) ${version}
+Usage: ./fcm.js [options]
+
+Configure in fcm-options.json, via command line parameters or environment variables:
+  brokerHost: MQTT broker host (env HOMA_BROKER_HOST)
+  brokerPort: MQTT broker port (env HOMA_BROKER_PORT)
+  systemId: HomA system ID
+
+Options:
+  -h, --help                 Show this help
+      --brokerHost <host>    MQTT broker host
+      --brokerPort <port>    MQTT broker port
+      --systemId <id>        HomA system ID`);
+	process.exit(0);
+}
+
 const https = require('https');
 var fs = require('fs');
 var {google} = require('googleapis');
-var homa = require('homa');
+var mqtt = require('mqtt');
 const key = require('./service-account.json');
 const options = require('./fcm-options.json');
 const HOST = 'fcm.googleapis.com';
@@ -18,28 +48,32 @@ const MESSAGING_SCOPE = 'https://www.googleapis.com/auth/firebase.messaging';
 const SCOPES = [MESSAGING_SCOPE];
 const FCM_TOPIC = options.topic;
 
-// for homa.params.brokerPort use 
-//   1. command line parameter, 2. options.brokerPort, 3. env HOMA_BROKER_PORT, 4. 1883
-homa.params = homa.params.default("brokerPort", options.brokerPort == 0 ? process.env.HOMA_BROKER_PORT ? process.env.HOMA_BROKER_PORT : 1883 : options.brokerPort);
-// for homa.params.brokerHost use 
-//   1. command line parameter, 2. options.brokerHost, 3. env HOMA_BROKER_HOST
-// if all three are empty demand brokerHost as required
-homa.params = homa.params.default("brokerHost", options.brokerHost == "" ? process.env.HOMA_BROKER_HOST : options.brokerHost);
-if (homa.params.brokerHost == "")
-	homa.params = homa.params.demand("brokerHost");
-var systemId = homa.paramsWithDefaultSystemId(options.systemId); // Load command-line parameters and set the default SystemId
+// get HomA MQTT parameters, use 
+//   1. command line parameter, 2. fcm-options.json, 3. envnironment variable, 4. default value (only for brokerPort)
+const brokerHost = args.brokerHost ?? options.brokerHost ?? process.env.HOMA_BROKER_HOST;
+const brokerPort = Number(args.brokerPort ?? (options.brokerPort || process.env.HOMA_BROKER_PORT || '1883'));
+const systemId = args.systemId ?? options.systemId;
+
+if (!brokerHost) {
+	throw new Error('Missing MQTT broker host. Set --brokerHost, fcm-options.json, or HOMA_BROKER_HOST.');
+}
+if (!Number.isInteger(brokerPort) || brokerPort < 1 || brokerPort > 65535) {
+	throw new Error(`Invalid MQTT broker port: ${brokerPort}. Set --brokerPort, fcm-options.json, or HOMA_BROKER_PORT`);
+}
+if (!systemId) {
+	throw new Error('Missing system ID. Set --systemId or fcm-options.json.');
+}
 
 /**
  * Get a valid OAuth access token.
  */
 function getAccessToken() {
 	return new Promise(function(resolve, reject) {
-		var jwtClient = new google.auth.JWT(
-			key.client_email,
-			null,
-			key.private_key,
-			SCOPES,
-			null);
+		var jwtClient = new google.auth.JWT({
+			email: key.client_email,
+			key: key.private_key,
+			scopes: SCOPES
+		});
 		jwtClient.authorize(function(err, tokens) {
 			if (err) {
 				reject(err);
@@ -128,26 +162,32 @@ function buildMessage(topic, title, body, color, tag) {
 
 
 // Connects to the broker when the application is started
-(function connect() {
-	homa.mqttHelper.connect(null, null, options.mqtt_connect);
-})();
+var mqttClient = mqtt.connect({
+	...options.mqtt_connect,
+	host: brokerHost,
+	port: brokerPort
+});
 
 // Called after the connection to the broker is established
-homa.mqttHelper.on('connect', function(packet) {
+mqttClient.on('connect', function() {
 	// When a user interacts with a component's control through an interface, the value is published to the '/on' subtopic
 	// The component has to echo the value back to the topic without the '/on' so the change is reflected in all other interfaces
-	homa.mqttHelper.subscribe("/devices/"+ systemId + "/controls/Cistern/on"); // Subscribe to changes of the cistern switch
-	homa.mqttHelper.subscribe("/devices/"+ systemId + "/controls/Garage door");
+	mqttClient.subscribe("/devices/"+ systemId + "/controls/Cistern/on"); // Subscribe to changes of the cistern switch
+	mqttClient.subscribe("/devices/"+ systemId + "/controls/Garage door");
 });
 
 // Called when a MQTT message for a subscribed topic is received
-homa.mqttHelper.on('message', function(packet) {
-	console.log("MQTT received message: %s = %s", packet.topic, packet.payload);
-	if (packet.topic == "/devices/" + systemId + "/controls/Garage door") {
+mqttClient.on('message', function(topic, payload) {
+	console.log("MQTT received message: %s = %s", topic, payload);
+	if (topic == "/devices/" + systemId + "/controls/Garage door") {
 		var color = '#00FF00'; // green
-		if (packet.payload == "open") {
+		if (payload == "open") {
 			color = '#FF0000'; // red
 		}
-		sendFcmMessage(buildMessage(FCM_TOPIC, 'Garage door', packet.payload.toString('utf8'), color, '2'));
+		sendFcmMessage(buildMessage(FCM_TOPIC, 'Garage door', payload.toString('utf8'), color, '2'));
 	}
+});
+
+mqttClient.on('error', function(err) {
+	console.error('Unable to connect to MQTT broker:', err);
 });

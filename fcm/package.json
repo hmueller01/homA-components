@@ -1,9 +1,12 @@
 {
   "name": "fcm",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": "true",
+  "engines": {
+    "node": ">=22"
+  },
   "dependencies": {
-    "homa": ">=0.2.0",
-    "googleapis": ">=1.0.0"
+    "googleapis": "^191.0.0",
+    "mqtt": ">=0.2.3"
   }
 }

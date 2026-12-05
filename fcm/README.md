@@ -8,6 +8,7 @@ subscribed to the e.g. `news` topic.
 * A configured project in the [Firebase Console](https://console.firebase.google.com).
 * An e.g. Android App that is configured to receive Firebase Cloud Messages for this project and
 is subscribed to the `news` topic.
+* Node.js 22 or newer.
 
 ### Installation
 ```shell
@@ -22,3 +23,5 @@ Start the application.
 ```shell
 $ ./fcm.js [--brokerHost 127.0.0.1] [--brokerPort 1883] [--systemId $SYSTEMID]
 ```
+
+Use `-h` or `--help` to display the available command-line options.
