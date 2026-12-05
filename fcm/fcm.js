@@ -49,12 +49,11 @@ if (!systemId) {
  */
 function getAccessToken() {
 	return new Promise(function(resolve, reject) {
-		var jwtClient = new google.auth.JWT(
-			key.client_email,
-			null,
-			key.private_key,
-			SCOPES,
-			null);
+		var jwtClient = new google.auth.JWT({
+			email: key.client_email,
+			key: key.private_key,
+			scopes: SCOPES
+		});
 		jwtClient.authorize(function(err, tokens) {
 			if (err) {
 				reject(err);
