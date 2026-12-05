@@ -10,6 +10,7 @@ const https = require('https');
 var fs = require('fs');
 var {google} = require('googleapis');
 var homa = require('homa');
+var mqtt = require('mqtt');
 const key = require('./service-account.json');
 const options = require('./fcm-options.json');
 const HOST = 'fcm.googleapis.com';
@@ -28,6 +29,7 @@ homa.params = homa.params.default("brokerHost", options.brokerHost == "" ? proce
 if (homa.params.brokerHost == "")
 	homa.params = homa.params.demand("brokerHost");
 var systemId = homa.paramsWithDefaultSystemId(options.systemId); // Load command-line parameters and set the default SystemId
+var brokerParams = homa.params.argv;
 
 /**
  * Get a valid OAuth access token.
@@ -128,26 +130,32 @@ function buildMessage(topic, title, body, color, tag) {
 
 
 // Connects to the broker when the application is started
-(function connect() {
-	homa.mqttHelper.connect(null, null, options.mqtt_connect);
-})();
+var mqttClient = mqtt.connect({
+	...options.mqtt_connect,
+	host: brokerParams.brokerHost,
+	port: brokerParams.brokerPort
+});
 
 // Called after the connection to the broker is established
-homa.mqttHelper.on('connect', function(packet) {
+mqttClient.on('connect', function() {
 	// When a user interacts with a component's control through an interface, the value is published to the '/on' subtopic
 	// The component has to echo the value back to the topic without the '/on' so the change is reflected in all other interfaces
-	homa.mqttHelper.subscribe("/devices/"+ systemId + "/controls/Cistern/on"); // Subscribe to changes of the cistern switch
-	homa.mqttHelper.subscribe("/devices/"+ systemId + "/controls/Garage door");
+	mqttClient.subscribe("/devices/"+ systemId + "/controls/Cistern/on"); // Subscribe to changes of the cistern switch
+	mqttClient.subscribe("/devices/"+ systemId + "/controls/Garage door");
 });
 
 // Called when a MQTT message for a subscribed topic is received
-homa.mqttHelper.on('message', function(packet) {
-	console.log("MQTT received message: %s = %s", packet.topic, packet.payload);
-	if (packet.topic == "/devices/" + systemId + "/controls/Garage door") {
+mqttClient.on('message', function(topic, payload) {
+	console.log("MQTT received message: %s = %s", topic, payload);
+	if (topic == "/devices/" + systemId + "/controls/Garage door") {
 		var color = '#00FF00'; // green
-		if (packet.payload == "open") {
+		if (payload == "open") {
 			color = '#FF0000'; // red
 		}
-		sendFcmMessage(buildMessage(FCM_TOPIC, 'Garage door', packet.payload.toString('utf8'), color, '2'));
+		sendFcmMessage(buildMessage(FCM_TOPIC, 'Garage door', payload.toString('utf8'), color, '2'));
 	}
+});
+
+mqttClient.on('error', function(err) {
+	console.error('Unable to connect to MQTT broker:', err);
 });
